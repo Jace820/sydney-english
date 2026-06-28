@@ -12,7 +12,10 @@ const App = {
 
   // ── INIT ──
   init() {
-    Storage.init();
+    // Storage must init first to load vocabulary into localStorage
+    if (!Storage._initialized) {
+      Storage.init();
+    }
     this.loadTodayWords();
     this.setupNavigation();
     this.renderDashboard();
@@ -22,13 +25,15 @@ const App = {
 
   loadTodayWords() {
     const day = Storage.getCurrentDay();
-    if (day === 0 || day > 32) {
+    // Day should always be >= 1 after Storage.init()
+    if (day < 1 || day > 32) {
       this.todayWords = [];
       this.reviewQueue = [];
       return;
     }
     this.todayWords = Storage.getWordsForDay(day);
     this.reviewQueue = Storage.getReviewQueue();
+    console.log('Day ' + day + ': ' + this.todayWords.length + ' words, ' + this.reviewQueue.length + ' to review');
   },
 
   // ── NAVIGATION ──
@@ -158,7 +163,7 @@ const App = {
               <span class="stat-label">Mastered</span>
             </div>
             <div class="stat-item">
-              <span class="stat-value">${Math.round(stats.mastered/stats.total*100)}%</span>
+              <span class="stat-value">${stats.total ? Math.round(stats.mastered/stats.total*100) : 0}%</span>
               <span class="stat-label">Mastery Rate</span>
             </div>
             <div class="stat-item">
@@ -261,8 +266,11 @@ const App = {
     if (this.todayWords.length === 0) {
       document.getElementById('view-learn').innerHTML = `
         <div class="empty-state">
-          <p>🎉 All words for Day ${day} are loaded! Start learning.</p>
-          <p style="color:#888">Theme: ${DAILY_THEMES[day]}</p>
+          <div class="empty-state-icon">📖</div>
+          <h3>Day ${day}: ${DAILY_THEMES[day] || 'Getting Started'}</h3>
+          <p>Loading today's vocabulary...</p>
+          <p style="color:#888">If this persists, go to Plan view and check your start date.</p>
+          <button class="btn-primary" onclick="App.navigate('plan')">Go to Plan</button>
         </div>`;
       return;
     }
@@ -353,15 +361,12 @@ const App = {
 
     if (word) {
       if (knew) {
-        // Mark as reviewed
+        // Record that the word was learned (seen and understood once)
         word.reviewCount = (word.reviewCount || 0) + 1;
-        // Mark first review interval
-        if (word.reviewSchedule[0]) {
-          word.reviewSchedule[0].done = true;
-          word.reviewSchedule[0].reviewedAt = new Date().toISOString();
-        }
-        // Mark as mastered if reviewed 3+ times
-        if (word.reviewCount >= 3) {
+        word.learned = true;
+        // DON'T mark review schedule here — reviews happen on their own timeline
+        // First actual review is due on day + 1 (offset 1)
+        if (word.reviewCount >= 4) {
           word.mastered = true;
         }
         Storage.saveVocabulary(vocab);

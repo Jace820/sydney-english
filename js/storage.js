@@ -16,22 +16,42 @@ const Storage = {
     VOICE_HISTORY: 'se_voice_history'
   },
 
+  _initialized: false,
+
   init() {
+    if (this._initialized) return;
+    this._initialized = true;
+
+    // ── CRITICAL: Load VOCABULARY_DATA into localStorage on first run ──
+    if (!this.get(this.KEYS.VOCABULARY)) {
+      if (typeof VOCABULARY_DATA !== 'undefined' && VOCABULARY_DATA.length > 0) {
+        this.set(this.KEYS.VOCABULARY, VOCABULARY_DATA);
+        console.log('✅ Loaded ' + VOCABULARY_DATA.length + ' words into storage');
+      } else {
+        console.error('❌ VOCABULARY_DATA not found! Check vocabulary.js');
+        return;
+      }
+    }
+
     // Set plan start date if not set
     if (!this.get(this.KEYS.PLAN_START)) {
-      // Plan: June 29 → July 30 (4 days before Aug 3 orientation)
+      // Start today so words are immediately available
+      const today = new Date();
+      const planStart = today.toISOString().split('T')[0];
+      this.set(this.KEYS.PLAN_START, planStart);
+      this.set(this.KEYS.CURRENT_DAY, 1);
+    }
+    
+    // Calculate current day if not set
+    if (this.get(this.KEYS.CURRENT_DAY) === null || this.get(this.KEYS.CURRENT_DAY) === undefined) {
+      const startStr = this.get(this.KEYS.PLAN_START);
+      const start = new Date(startStr + 'T00:00:00');
       const now = new Date();
-      const planStart = new Date(2026, 5, 29); // June 29, 2026
-      // If we're already past July 30, keep the plan but adjust display
-      this.set(this.KEYS.PLAN_START, planStart.toISOString().split('T')[0]);
-      // Calculate current day based on plan start
-      const diffDays = Math.floor((now - planStart) / (1000 * 60 * 60 * 24));
-      const currentDay = Math.max(0, Math.min(32, diffDays + 1));
+      const diffDays = Math.floor((now - start) / (1000 * 60 * 60 * 24));
+      const currentDay = Math.max(1, Math.min(32, diffDays + 1));
       this.set(this.KEYS.CURRENT_DAY, currentDay);
     }
-    if (!this.get(this.KEYS.CURRENT_DAY)) {
-      this.set(this.KEYS.CURRENT_DAY, 0);
-    }
+
     if (this.get(this.KEYS.STREAK) === null) {
       this.set(this.KEYS.STREAK, 0);
     }
@@ -59,7 +79,7 @@ const Storage = {
   // ── Plan ──
   getPlanStart() { return this.get(this.KEYS.PLAN_START); },
   setPlanStart(date) { this.set(this.KEYS.PLAN_START, date); },
-  getCurrentDay() { return this.get(this.KEYS.CURRENT_DAY) || 0; },
+  getCurrentDay() { return this.get(this.KEYS.CURRENT_DAY) || 1; },
   setCurrentDay(day) { this.set(this.KEYS.CURRENT_DAY, day); },
 
   // ── Vocabulary ──
@@ -74,9 +94,14 @@ const Storage = {
     const today = this.getCurrentDay();
     return this.getVocabulary().filter(w => {
       if (w.mastered) return false;
-      // Check if any review is due
-      const dueReviews = w.reviewSchedule.filter(r => r.day <= today && !r.done);
-      return dueReviews.length > 0;
+      // Only include words that have been learned (reviewCount > 0)
+      if (!w.reviewCount || w.reviewCount === 0) return false;
+      // Check if any review interval is due
+      return w.reviewSchedule.some(r => {
+        if (r.done) return false;
+        const reviewDay = w.day + r.dayOffset;
+        return reviewDay <= today;
+      });
     });
   },
 
@@ -88,7 +113,6 @@ const Storage = {
       word.reviewSchedule[scheduleIdx].done = true;
       word.reviewSchedule[scheduleIdx].reviewedAt = new Date().toISOString();
       word.reviewCount = (word.reviewCount || 0) + 1;
-      // Check if all reviews done
       if (word.reviewSchedule.every(r => r.done)) {
         word.mastered = true;
       }
@@ -125,17 +149,15 @@ const Storage = {
     
     if (!lastActive) {
       this.set(this.KEYS.STREAK, 1);
-    } else if (lastActive === today) {
-      // Already active today
-    } else {
+    } else if (lastActive !== today) {
       const lastDate = new Date(lastActive);
       const todayDate = new Date(today);
       const diffDays = Math.round((todayDate - lastDate) / (1000 * 60 * 60 * 24));
       
       if (diffDays === 1) {
         this.set(this.KEYS.STREAK, (this.get(this.KEYS.STREAK) || 0) + 1);
-      } else {
-        this.set(this.KEYS.STREAK, 1); // Streak broken
+      } else if (diffDays > 1) {
+        this.set(this.KEYS.STREAK, 1);
       }
     }
     this.set(this.KEYS.LAST_ACTIVE, today);
@@ -152,7 +174,6 @@ const Storage = {
   saveVoiceEntry(entry) {
     const history = this.getVoiceHistory();
     history.push({ ...entry, timestamp: new Date().toISOString() });
-    // Keep last 100 entries
     if (history.length > 100) history.shift();
     this.set(this.KEYS.VOICE_HISTORY, history);
   },
@@ -166,17 +187,16 @@ const Storage = {
     const progress = this.getDailyProgress();
     const daysStudied = Object.keys(progress).length;
     
-    return { total, mastered, learned, daysStudied, streak: this.getStreak() };
+    return { total: total || 1, mastered, learned, daysStudied, streak: this.getStreak() };
   },
 
   // ── Reset ──
   resetAll() {
     Object.values(this.KEYS).forEach(k => localStorage.removeItem(k));
+    this._initialized = false;
     this.init();
   }
 };
 
-// Auto-init
-Storage.init();
-
+// Auto-init — but vocabulary.js must load first, so init is called from App.init()
 if (typeof module !== 'undefined') module.exports = Storage;

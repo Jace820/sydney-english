@@ -282,7 +282,7 @@ const Quiz = {
   /** Check if a quiz is due today and prompt */
   checkToday() {
     const day = Storage.getCurrentDay();
-    if (day === 0 || day > 32) return false;
+    if (!day || day < 1 || day > 32) return false;
     
     const today = new Date().toISOString().split('T')[0];
     const progress = Storage.getDailyProgress();
