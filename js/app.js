@@ -283,18 +283,23 @@ const App = {
     const container = document.getElementById('view-learn');
     const vocab = Storage.getVocabulary();
     
-    // Get today's words that aren't learned yet
     const day = Storage.getCurrentDay();
-    const unlearned = vocab.filter(w => w.day === day && !w.mastered);
+    // Get today's words, split into learned (clicked "I Know It") and unlearned
+    const todaysWords = vocab.filter(w => w.day === day && !w.mastered);
+    const learned = todaysWords.filter(w => w.reviewCount > 0);
+    const unlearned = todaysWords.filter(w => !w.reviewCount || w.reviewCount === 0);
     
     if (unlearned.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-state-icon">🎉</div>
-          <h3>Day ${day} Complete!</h3>
-          <p>You've mastered all words for today.</p>
-          <p style="color:#888">${Storage.getReviewQueue().length} words in your review queue</p>
-          <button class="btn-primary" onclick="App.navigate('review')">Go to Reviews</button>
+          <h3>Day ${day}: All Words Learned!</h3>
+          <p>You've gone through <strong>${learned.length}</strong> new words today.</p>
+          <p style="color:#888">${Storage.getReviewQueue().length} words in your review queue — spaced reviews kick in tomorrow.</p>
+          <div style="display:flex;gap:12px;justify-content:center;margin-top:16px;">
+            <button class="btn-secondary" onclick="App.navigate('learn');App.startReviewToday()">🔁 Re-review Today's Words</button>
+            <button class="btn-primary" onclick="App.navigate('review')">Go to Review Queue</button>
+          </div>
         </div>`;
       return;
     }
@@ -304,12 +309,13 @@ const App = {
     }
 
     const word = unlearned[this.currentFlashcardIndex];
-    const progress = unlearned.length;
+    const totalNew = unlearned.length;
+    const alreadyDone = learned.length;
 
     container.innerHTML = `
       <div class="learn-header">
         <h2>Day ${day}: ${DAILY_THEMES[day]}</h2>
-        <span class="learn-counter">${this.currentFlashcardIndex + 1}/${progress} new words</span>
+        <span class="learn-counter">${alreadyDone} done · ${totalNew} remaining</span>
       </div>
       
       <div class="flashcard" id="flashcard" onclick="App.flipCard()">
@@ -334,9 +340,9 @@ const App = {
 
       <div class="learn-progress">
         <div class="progress-bar">
-          <div class="progress-fill" style="width:${(this.currentFlashcardIndex/progress*100)}%"></div>
+          <div class="progress-fill" style="width:${(alreadyDone/(alreadyDone+totalNew)*100)}%"></div>
         </div>
-        <span>${this.currentFlashcardIndex}/${progress} reviewed</span>
+        <span>${alreadyDone} learned · ${totalNew} to go</span>
       </div>
     `;
 
@@ -346,6 +352,22 @@ const App = {
 
     // Swipe support
     this.setupCardSwipe();
+  },
+
+  /** Re-review today's already-learned words */
+  startReviewToday() {
+    const day = Storage.getCurrentDay();
+    const vocab = Storage.getVocabulary();
+    const learned = vocab.filter(w => w.day === day && w.reviewCount > 0 && !w.mastered);
+    
+    if (learned.length === 0) {
+      alert('No words to re-review. All are either unlearned or mastered.');
+      return;
+    }
+
+    this.reviewQueue = learned;
+    this.reviewIndex = 0;
+    this.navigate('review');
   },
 
   flipCard() {
@@ -444,6 +466,8 @@ const App = {
     const word = this.reviewQueue[this.reviewIndex];
     const nextReview = word.reviewSchedule.find(r => !r.done);
     const nextDay = nextReview ? nextReview.dayOffset : 'Mastered!';
+    const reviewPass = word.reviewCount || 0;
+    const passLabel = reviewPass === 1 ? '1st Review' : reviewPass === 2 ? '2nd Review' : reviewPass === 3 ? '3rd Review' : '4th Review';
 
     container.innerHTML = `
       <div class="review-header">
@@ -454,14 +478,14 @@ const App = {
       <div class="flashcard review-card" id="review-card" onclick="App.flipReviewCard()">
         <div class="flashcard-inner">
           <div class="flashcard-front review-front">
-            <span class="flashcard-cat">${word.category} · Learned Day ${word.day}</span>
+            <span class="flashcard-cat">${word.category} · Learned Day ${word.day} · <strong>${passLabel}</strong></span>
             <h2 class="flashcard-word">${word.word}</h2>
             <p class="flashcard-hint">Tap to check</p>
           </div>
           <div class="flashcard-back review-back">
             <h3 class="flashcard-chinese">${word.chinese}</h3>
             <p class="flashcard-example">💡 ${word.example}</p>
-            <p class="review-schedule">Next review: ${typeof nextDay === 'number' ? `Day ${word.day + nextDay}` : nextDay}</p>
+            <p class="review-schedule">${typeof nextDay === 'number' ? `Next review: Day ${word.day + nextDay}` : nextDay}</p>
           </div>
         </div>
       </div>
