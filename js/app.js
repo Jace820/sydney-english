@@ -66,6 +66,7 @@ const App = {
       case 'review': this.renderReviewView(); break;
       case 'voice': this.renderVoiceView(); break;
       case 'plan': this.renderPlanView(); break;
+      case 'words': this.renderWordsView(); break;
     }
   },
 
@@ -598,6 +599,93 @@ const App = {
   },
 
   // ══════════════════════════════════════
+  // WORDS VIEW — All learned vocabulary
+  // ══════════════════════════════════════
+  wordsFilter: 'all', // 'all' | 'mastered' | 'learning'
+
+  renderWordsView() {
+    const container = document.getElementById('view-words');
+    const vocab = Storage.getVocabulary();
+    const learned = vocab.filter(w => w.reviewCount > 0);
+    
+    if (learned.length === 0) {
+      container.innerHTML = `
+        <div class="words-empty">
+          <div style="font-size:48px;margin-bottom:12px;">📭</div>
+          <h3>No words learned yet</h3>
+          <p>Start learning on the <strong>Learn</strong> page!</p>
+          <button class="btn-primary" onclick="App.navigate('learn')" style="margin-top:12px;">Go to Learn</button>
+        </div>`;
+      return;
+    }
+
+    let filtered;
+    if (this.wordsFilter === 'mastered') {
+      filtered = learned.filter(w => w.mastered);
+    } else if (this.wordsFilter === 'learning') {
+      filtered = learned.filter(w => !w.mastered);
+    } else {
+      filtered = learned;
+    }
+
+    // Group by day
+    const byDay = {};
+    filtered.forEach(w => {
+      if (!byDay[w.day]) byDay[w.day] = [];
+      byDay[w.day].push(w);
+    });
+
+    const masteredTotal = learned.filter(w => w.mastered).length;
+    const learningTotal = learned.filter(w => !w.mastered).length;
+
+    container.innerHTML = `
+      <h2>📚 My Words</h2>
+      <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px;">
+        ${learned.length} learned — 
+        <span style="color:var(--success);">${masteredTotal} mastered</span> · 
+        <span style="color:var(--primary);">${learningTotal} in progress</span>
+      </p>
+
+      <div class="words-filter">
+        <button class="words-filter-btn ${this.wordsFilter === 'all' ? 'active' : ''}" 
+          onclick="App.wordsFilter='all';App.renderWordsView()">All (${learned.length})</button>
+        <button class="words-filter-btn ${this.wordsFilter === 'mastered' ? 'active' : ''}" 
+          onclick="App.wordsFilter='mastered';App.renderWordsView()">⭐ Mastered (${masteredTotal})</button>
+        <button class="words-filter-btn ${this.wordsFilter === 'learning' ? 'active' : ''}" 
+          onclick="App.wordsFilter='learning';App.renderWordsView()">📖 In Progress (${learningTotal})</button>
+      </div>
+
+      ${filtered.length === 0 ? `<div class="words-empty">No words match this filter.</div>` : ''}
+      
+      ${Object.keys(byDay).sort((a,b) => a-b).map(day => {
+        const words = byDay[day];
+        return `
+          <div class="words-day-group">
+            <div class="words-day-header" onclick="this.nextElementSibling.classList.toggle('open')">
+              <span>Day ${day}: ${DAILY_THEMES[day] || 'Study'}</span>
+              <span class="words-day-count">${words.length} words</span>
+            </div>
+            <div class="words-list open">
+              ${words.map(w => {
+                let badge;
+                if (w.mastered) badge = '<span class="words-item-badge mastered">⭐ Mastered</span>';
+                else if (w.reviewCount >= 2) badge = '<span class="words-item-badge review">🔄 Review ×' + w.reviewCount + '</span>';
+                else badge = '<span class="words-item-badge learned">📖 Learning</span>';
+                return `
+                  <div class="words-item">
+                    <span class="words-item-eng">${w.word}</span>
+                    <span class="words-item-chn">${w.chinese}</span>
+                    <span class="words-item-example" title="${w.example}">${w.example}</span>
+                    ${badge}
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>`;
+      }).join('')}
+    `;
+  },
+
+  // ══════════════════════════════════════
   // PLAN VIEW — 32-Day Calendar
   // ══════════════════════════════════════
   renderPlanView() {
@@ -675,6 +763,7 @@ const App = {
         case '3': this.navigate('review'); break;
         case '4': this.navigate('voice'); break;
         case '5': this.navigate('plan'); break;
+        case '6': this.navigate('words'); break;
         case ' ': // Space
           if (this.currentView === 'learn') this.flipCard();
           else if (this.currentView === 'review') this.flipReviewCard();
