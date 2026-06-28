@@ -284,10 +284,19 @@ const App = {
     const vocab = Storage.getVocabulary();
     
     const day = Storage.getCurrentDay();
-    // Get today's words, split into learned (clicked "I Know It") and unlearned
+    // Get today's words, split into learned and unlearned
     const todaysWords = vocab.filter(w => w.day === day && !w.mastered);
     const learned = todaysWords.filter(w => w.reviewCount > 0);
-    const unlearned = todaysWords.filter(w => !w.reviewCount || w.reviewCount === 0);
+    const rawUnlearned = todaysWords.filter(w => !w.reviewCount || w.reviewCount === 0);
+    // Words marked _retry go to the end (user clicked "Still Learning")
+    const unlearned = [
+      ...rawUnlearned.filter(w => !w._retry),
+      ...rawUnlearned.filter(w => w._retry)
+    ];
+    // Clear _retry markers so they don't stay at the end forever
+    const hadRetry = rawUnlearned.some(w => w._retry);
+    rawUnlearned.forEach(w => { delete w._retry; });
+    if (hadRetry) Storage.saveVocabulary(vocab);
     
     if (unlearned.length === 0) {
       container.innerHTML = `
@@ -297,18 +306,14 @@ const App = {
           <p>You've gone through <strong>${learned.length}</strong> new words today.</p>
           <p style="color:#888">${Storage.getReviewQueue().length} words in your review queue — spaced reviews kick in tomorrow.</p>
           <div style="display:flex;gap:12px;justify-content:center;margin-top:16px;">
-            <button class="btn-secondary" onclick="App.navigate('learn');App.startReviewToday()">🔁 Re-review Today's Words</button>
+            <button class="btn-secondary" onclick="App.startReviewToday()">🔁 Re-review Today's Words</button>
             <button class="btn-primary" onclick="App.navigate('review')">Go to Review Queue</button>
           </div>
         </div>`;
       return;
     }
 
-    if (this.currentFlashcardIndex >= unlearned.length) {
-      this.currentFlashcardIndex = 0;
-    }
-
-    const word = unlearned[this.currentFlashcardIndex];
+    const word = unlearned[0]; // Always first unlearned word
     const totalNew = unlearned.length;
     const alreadyDone = learned.length;
 
@@ -378,29 +383,31 @@ const App = {
   nextCard(knew) {
     const vocab = Storage.getVocabulary();
     const day = Storage.getCurrentDay();
-    const unlearned = vocab.filter(w => w.day === day && !w.mastered);
-    const word = unlearned[this.currentFlashcardIndex];
+    // Use the SAME filter as showFlashcard — only truly unlearned (reviewCount === 0)
+    const unlearned = vocab.filter(w => w.day === day && !w.mastered && (!w.reviewCount || w.reviewCount === 0));
+    const word = unlearned[0]; // Always take the first unlearned word
 
     if (word) {
       if (knew) {
-        // Record that the word was learned (seen and understood once)
         word.reviewCount = (word.reviewCount || 0) + 1;
         word.learned = true;
-        // DON'T mark review schedule here — reviews happen on their own timeline
-        // First actual review is due on day + 1 (offset 1)
         if (word.reviewCount >= 4) {
           word.mastered = true;
         }
         Storage.saveVocabulary(vocab);
         
-        // Increment daily progress
         const today = new Date().toISOString().split('T')[0];
         const dp = Storage.getDailyProgress();
         Storage.saveDailyProgress(today, { learned: (dp[today]?.learned || 0) + 1 });
       }
+      // For "Still Learning": rotate word to end of list so it comes back later
+      if (!knew && unlearned.length > 1) {
+        word._retry = true;
+        Storage.saveVocabulary(vocab);
+      }
     }
 
-    this.currentFlashcardIndex++;
+    // Don't use index — showFlashcard always shows unlearned[0]
     this.showFlashcard();
   },
 
