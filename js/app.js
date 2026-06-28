@@ -389,6 +389,7 @@ const App = {
 
     if (word) {
       if (knew) {
+        const wasUnlearned = !word.reviewCount || word.reviewCount === 0;
         word.reviewCount = (word.reviewCount || 0) + 1;
         word.learned = true;
         if (word.reviewCount >= 4) {
@@ -396,9 +397,12 @@ const App = {
         }
         Storage.saveVocabulary(vocab);
         
-        const today = new Date().toISOString().split('T')[0];
-        const dp = Storage.getDailyProgress();
-        Storage.saveDailyProgress(today, { learned: (dp[today]?.learned || 0) + 1 });
+        // Only count once — prevent double-counting on re-clicks
+        if (wasUnlearned) {
+          const today = new Date().toISOString().split('T')[0];
+          const dp = Storage.getDailyProgress();
+          Storage.saveDailyProgress(today, { learned: (dp[today]?.learned || 0) + 1 });
+        }
       }
       // For "Still Learning": rotate word to end of list so it comes back later
       if (!knew && unlearned.length > 1) {
