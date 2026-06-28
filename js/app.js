@@ -293,10 +293,6 @@ const App = {
       ...rawUnlearned.filter(w => !w._retry),
       ...rawUnlearned.filter(w => w._retry)
     ];
-    // Clear _retry markers so they don't stay at the end forever
-    const hadRetry = rawUnlearned.some(w => w._retry);
-    rawUnlearned.forEach(w => { delete w._retry; });
-    if (hadRetry) Storage.saveVocabulary(vocab);
     
     if (unlearned.length === 0) {
       container.innerHTML = `
@@ -383,11 +379,18 @@ const App = {
   nextCard(knew) {
     const vocab = Storage.getVocabulary();
     const day = Storage.getCurrentDay();
-    // Use the SAME filter as showFlashcard — only truly unlearned (reviewCount === 0)
-    const unlearned = vocab.filter(w => w.day === day && !w.mastered && (!w.reviewCount || w.reviewCount === 0));
-    const word = unlearned[0]; // Always take the first unlearned word
+    // Apply SAME ordering as showFlashcard: _retry words at the end
+    const allUnlearned = vocab.filter(w => w.day === day && !w.mastered && (!w.reviewCount || w.reviewCount === 0));
+    const ordered = [
+      ...allUnlearned.filter(w => !w._retry),
+      ...allUnlearned.filter(w => w._retry)
+    ];
+    const word = ordered[0]; // First non-retry word
 
     if (word) {
+      // Clear _retry on this word now that we're processing it
+      delete word._retry;
+      
       if (knew) {
         const wasUnlearned = !word.reviewCount || word.reviewCount === 0;
         word.reviewCount = (word.reviewCount || 0) + 1;
@@ -397,21 +400,19 @@ const App = {
         }
         Storage.saveVocabulary(vocab);
         
-        // Only count once — prevent double-counting on re-clicks
         if (wasUnlearned) {
           const today = new Date().toISOString().split('T')[0];
           const dp = Storage.getDailyProgress();
           Storage.saveDailyProgress(today, { learned: (dp[today]?.learned || 0) + 1 });
         }
       }
-      // For "Still Learning": rotate word to end of list so it comes back later
-      if (!knew && unlearned.length > 1) {
+      if (!knew && ordered.length > 1) {
+        // Mark to rotate to end on next display
         word._retry = true;
         Storage.saveVocabulary(vocab);
       }
     }
 
-    // Don't use index — showFlashcard always shows unlearned[0]
     this.showFlashcard();
   },
 
